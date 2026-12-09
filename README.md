@@ -2,16 +2,16 @@
 
 Erster lauffähiger Entwurf: öffentliche Landingpage + passwortgeschütztes Backend. Die fertigen Karten werden als JPG, PNG oder WebP hochgeladen. Fahrzeugname und optionaler direkter Inserat-Link sind separate Felder. Online-Karten erscheinen im Karussell, zurückgehaltene und verkaufte Karten nicht. Die Karten sind antippbar und lassen sich vergrößern. Die Verwaltung bietet auch einen ZIP-Backup-Export.
 
-## Docker lokal starten
+## Docker / Portainer – Ersteinrichtung (V2)
 
-1. `.env.example` als `.env` kopieren. Ein individuelles langes Admin-Passwort und einen zufälligen `SESSION_SECRET` setzen (z. B. `openssl rand -hex 32`).
-2. Für die optische Vorschau optional `DEMO_MODE=1` setzen. Die aus dem PDF extrahierte Beispielkarte erscheint nur, wenn keine aktiven Karten existieren, und ist als Beispiel gekennzeichnet. Vor Veröffentlichung `DEMO_MODE=0` setzen.
-3. `docker compose up -d --build`
-4. Landingpage: `http://localhost:8085/`, Verwaltung: `http://localhost:8085/admin`.
+1. Repository-Dateien ins GitHub-Hauptverzeichnis hochladen. In Portainer: Stacks → Add stack → Repository, Branch `refs/heads/main`, Compose path `compose.yaml`. Keine Environment Variables erforderlich. Alternativ `docker compose up -d --build` ausführen.
+2. **Nur im geschützten lokalen Netz starten:** Port 8085 nicht aus dem Internet freigeben, bevor das Admin-Passwort eingerichtet ist. Der erste Besucher der Ersteinrichtung kann das Passwort festlegen.
+3. `http://SERVER-IP:8085/admin` öffnen und ein Admin-Passwort mit mindestens 12 Zeichen setzen. Die Einrichtung ist danach gesperrt. Passwort-Hash (PBKDF2-SHA256, 600.000 Iterationen, zufälliges Salt) und zufälliger Session-Schlüssel werden in SQLite im Volume gespeichert. Kein Standardpasswort und keine manuelle Secret-Konfiguration.
+4. Landingpage: `http://SERVER-IP:8085/`. Das bestehende Volume beim Update behalten; eine vorhandene Fahrzeugdatenbank wird erweitert, nicht ersetzt. Ältere externe Passwortvariablen werden in V2 nicht mehr verwendet; bei erstmaligem Update muss die Ersteinrichtung im geschützten Netz abgeschlossen werden.
 
 ## Onlinebetrieb
 
-Der Container lauscht absichtlich lokal auf Port 8085. Hinter einem HTTPS-Reverse-Proxy auf die Adresse des Hosts weiterleiten; für Docker-Netzwerke ggf. das gemeinsame Netzwerk konfigurieren und direkt auf Port 8000 routen. `COOKIE_SECURE=1` setzen, sobald HTTPS aktiv ist. Kein Standardpasswort verwenden. Upload-Limit am Proxy auf ca. 14 MB setzen, Login-Endpunkt zusätzlich rate-limiten. Keine Zugangsdaten veröffentlichen. Die Seite wurde lokal getestet; Deployment, Domain, echte Inserat-Links, Impressum und Datenschutzlinks sind noch einzurichten. Die Beispiel-Ausstattungsdaten wurden aus dem Entwurf übernommen, nicht verifiziert.
+Erst nach der Ersteinrichtung über einen HTTPS-Reverse-Proxy veröffentlichen. Port 8085 nicht direkt aus dem Internet erreichbar machen (Firewall / keine Portweiterleitung). Optional die Port-Bindung in compose.yaml auf `127.0.0.1:8085:8000` einschränken, wenn der Proxy auf dem Host läuft. Bei Proxy im Docker-Netz direkt Port 8000 verwenden. Cookie-Sicherheit erkennt HTTPS, sofern der vertrauenswürdige Proxy die korrekten Forwarded-Header liefert; andernfalls optional `COOKIE_SECURE=1` setzen (danach nur HTTPS). Upload-Limit am Proxy auf ca. 14 MB setzen, Login-Endpunkt zusätzlich rate-limiten. Optional `DEMO_MODE=1` für die Beispielkarte; produktiv beim Standard 0 belassen. Deployment, Domain, echte Inserat-Links, Impressum und Datenschutzlinks sind noch einzurichten. Beispiel-Ausstattungsdaten wurden nicht verifiziert.
 
 ## Assets ersetzen
 
@@ -25,8 +25,8 @@ Nach Änderungen an diesen Dateien: `docker compose up -d --build`. Die hochgela
 
 ## Backup / Wiederherstellung
 
-Im Backend „Backup herunterladen“ wählen. ZIP enthält SQLite-Datenbank und die zugehörigen Bilddateien. Wiederherstellung: Anwendung stoppen, bestehendes Volume zusätzlich sichern, ZIP entpacken und `cars.sqlite3` sowie `uploads/` im Datenverzeichnis des Volumes ersetzen (Eigentümer UID 10001), dann starten. Nicht `docker compose down -v` verwenden, außer die Daten sollen absichtlich gelöscht werden. Der Export ist für normale Verwaltung gedacht; für konsistente Backups bei parallelen Änderungen empfiehlt sich ein Snapshot bei gestoppter Anwendung. Keine automatische Sicherung oder Web-Restore-Funktion eingerichtet.
+Im Backend „Backup herunterladen“ wählen. ZIP enthält SQLite-Datenbank (einschließlich Passwort-Hash und Session-Schlüssel) und die zugehörigen Bilddateien. Backup daher vertraulich und geschützt aufbewahren. Wiederherstellung: Anwendung stoppen, bestehendes Volume zusätzlich sichern, ZIP entpacken und `cars.sqlite3` sowie `uploads/` im Datenverzeichnis des Volumes ersetzen (Eigentümer UID 10001), dann starten. Nicht `docker compose down -v` verwenden, außer die Daten sollen absichtlich gelöscht werden. Der Export ist für normale Verwaltung gedacht; für konsistente Backups bei parallelen Änderungen empfiehlt sich ein Snapshot bei gestoppter Anwendung. Keine automatische Sicherung oder Web-Restore-Funktion eingerichtet.
 
 ## Entwicklung ohne Docker
 
-`python -m venv .venv`, Umgebung aktivieren, `pip install -r requirements.txt`. Dann `ADMIN_PASSWORD` und `SESSION_SECRET` in der Umgebung setzen und `DEMO_MODE=1 uvicorn app:app --port 8085` ausführen (Linux/macOS). Daten liegen ohne DATA_DIR in `data/`.
+`python -m venv .venv`, Umgebung aktivieren, `pip install -r requirements.txt`. Dann `DEMO_MODE=1 uvicorn app:app --port 8085` ausführen (Linux/macOS) und `/admin` öffnen. Daten liegen ohne DATA_DIR in `data/`.

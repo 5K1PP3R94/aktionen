@@ -11,9 +11,7 @@ ROOT=Path(__file__).parent
 DATA=Path(os.environ.get('DATA_DIR', ROOT/'data')); DATA.mkdir(parents=True,exist_ok=True)
 UPLOAD=DATA/'uploads'; UPLOAD.mkdir(exist_ok=True)
 DB=DATA/'cars.sqlite3'
-PASSWORD=os.environ.get('ADMIN_PASSWORD','')
-SECRET=os.environ.get('SESSION_SECRET','') or secrets.token_hex(32)
-SECURE=os.environ.get('COOKIE_SECURE','0')=='1'
+COOKIE_SECURE=os.environ.get('COOKIE_SECURE','auto').lower()
 DEMO=os.environ.get('DEMO_MODE','0')=='1'
 Image.MAX_IMAGE_PIXELS=25_000_000
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
@@ -28,8 +26,32 @@ def db():
 with db() as c:
     c.execute('CREATE TABLE IF NOT EXISTS cars(id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, image TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL)')
 
+    c.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)', ('session_secret', secrets.token_hex(32)))
+    SECRET=c.execute("SELECT value FROM settings WHERE key='session_secret'").fetchone()[0]
+
+def password_hash(password):
+    salt=secrets.token_hex(16)
+    digest=hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),600_000).hex()
+    return salt+':'+digest
+
+def stored_password():
+    with db() as c:
+        row=c.execute("SELECT value FROM settings WHERE key='admin_password'").fetchone()
+    return row[0] if row else None
+
+def password_matches(password, stored):
+    if len(password)>256: return False
+    salt,digest=stored.split(':',1)
+    actual=hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),600_000).hex()
+    return hmac.compare_digest(actual,digest)
+
+def cookie_secure(req):
+    return COOKIE_SECURE=='1' or (COOKIE_SECURE=='auto' and req.url.scheme=='https')
+
 def token(payload): return payload+'.'+hmac.new(SECRET.encode(),payload.encode(),hashlib.sha256).hexdigest()
 def auth(req):
+    if not stored_password(): return False
     raw=req.cookies.get('preis_admin',''); parts=raw.split('.')
     if len(parts)!=3: return False
     try: return int(parts[0])>time.time() and hmac.compare_digest(raw,token('.'.join(parts[:2])))
@@ -67,17 +89,42 @@ def media(id:str,req:Request):
     if not row or (row['status']!='active' and not auth(req)): raise HTTPException(404)
     return FileResponse(UPLOAD/row['image'],headers={'Cache-Control':'no-store'})
 @app.get('/api/admin/session')
-def session(req:Request): return JSONResponse({'authenticated':auth(req),'csrf':req.cookies.get('preis_admin','') if auth(req) else '','configured':bool(PASSWORD)},headers={'Cache-Control':'no-store'})
+def session(req:Request):
+    configured=bool(stored_password()); authenticated=configured and auth(req)
+    return JSONResponse({'authenticated':authenticated,'csrf':req.cookies.get('preis_admin','') if authenticated else '','configured':configured},headers={'Cache-Control':'no-store'})
+
+def start_session(req):
+    value=token(str(int(time.time()+43200))+'.'+secrets.token_hex(16))
+    resp=JSONResponse({'csrf':value},headers={'Cache-Control':'no-store'})
+    resp.set_cookie('preis_admin',value,max_age=43200,httponly=True,secure=cookie_secure(req),samesite='strict',path='/')
+    return resp
+
+@app.post('/api/admin/setup')
+def setup(req:Request,password:str=Form(...),confirmation:str=Form(...)):
+    # A custom request header blocks cross-origin HTML form submissions.
+    if req.headers.get('x-setup-request')!='1': raise HTTPException(403,'Ungültige Anfrage.')
+    if stored_password(): raise HTTPException(409,'Die Ersteinrichtung wurde bereits abgeschlossen.')
+    if password!=confirmation: raise HTTPException(400,'Die Passwörter stimmen nicht überein.')
+    if not 12<=len(password)<=256: raise HTTPException(400,'Bitte ein Passwort mit 12 bis 256 Zeichen wählen.')
+    hashed=password_hash(password)
+    # The unique key also prevents two simultaneous setup requests from winning.
+    with db() as c:
+        if not c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',('admin_password',hashed)).rowcount:
+            raise HTTPException(409,'Die Ersteinrichtung wurde bereits abgeschlossen.')
+    return start_session(req)
+
 # Local single-process limiter. Production proxy should additionally rate-limit this endpoint.
 attempts={}
 @app.post('/api/admin/login')
 def login(req:Request,password:str=Form(...)):
-    if not PASSWORD: raise HTTPException(503,'ADMIN_PASSWORD ist noch nicht gesetzt.')
+    stored=stored_password()
+    if not stored: raise HTTPException(409,'Bitte zuerst die Ersteinrichtung abschließen.')
     ip=req.client.host if req.client else 'unknown'; now=time.time(); hist=[t for t in attempts.get(ip,[]) if now-t<300]
     if len(hist)>=8: raise HTTPException(429,'Zu viele Versuche. Bitte später erneut versuchen.')
-    if not hmac.compare_digest(password.encode(),PASSWORD.encode()):
+    if not password_matches(password,stored):
         attempts[ip]=hist+[now]; raise HTTPException(401,'Falsches Passwort.')
-    attempts.pop(ip,None); value=token(str(int(now+43200))+'.'+secrets.token_hex(16)); resp=JSONResponse({'csrf':value}); resp.set_cookie('preis_admin',value,max_age=43200,httponly=True,secure=SECURE,samesite='strict',path='/'); return resp
+    attempts.pop(ip,None)
+    return start_session(req)
 @app.post('/api/admin/logout')
 def logout(req:Request):
     require(req); resp=JSONResponse({'ok':True}); resp.delete_cookie('preis_admin',path='/');return resp
