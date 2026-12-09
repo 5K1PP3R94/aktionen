@@ -1,0 +1,15 @@
+services:
+  preisfeiertage:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8085:8000"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Bitte ADMIN_PASSWORD in .env setzen}
+      SESSION_SECRET: ${SESSION_SECRET:?Bitte SESSION_SECRET in .env setzen}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      DEMO_MODE: ${DEMO_MODE:-0}
+    volumes:
+      - preisfeiertage_data:/data
+volumes:
+  preisfeiertage_data:
