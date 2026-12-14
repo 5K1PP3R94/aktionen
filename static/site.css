@@ -40,3 +40,6 @@
     .slide.side { opacity: .43; }
     .slide.ghost { opacity: .24; }
 }
+
+/* Schwarzes Meisner-Logo im Header */
+.nav .logo { filter: brightness(0); }
