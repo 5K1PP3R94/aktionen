@@ -2,12 +2,18 @@
 
 Erster lauffähiger Entwurf: öffentliche Landingpage + passwortgeschütztes Backend. Die fertigen Karten werden als JPG, PNG oder WebP hochgeladen. Fahrzeugname und optionaler direkter Inserat-Link sind separate Felder. Online-Karten erscheinen im Karussell, zurückgehaltene und verkaufte Karten nicht. Die Karten sind antippbar und lassen sich vergrößern. Die Verwaltung bietet auch einen ZIP-Backup-Export.
 
-## Docker / Portainer – Ersteinrichtung (V2)
+## Docker / Portainer – Ersteinrichtung (V2/V3)
 
 1. Repository-Dateien ins GitHub-Hauptverzeichnis hochladen. In Portainer: Stacks → Add stack → Repository, Branch `refs/heads/main`, Compose path `compose.yaml`. Keine Environment Variables erforderlich. Alternativ `docker compose up -d --build` ausführen.
 2. **Nur im geschützten lokalen Netz starten:** Port 8085 nicht aus dem Internet freigeben, bevor das Admin-Passwort eingerichtet ist. Der erste Besucher der Ersteinrichtung kann das Passwort festlegen.
 3. `http://SERVER-IP:8085/admin` öffnen und ein Admin-Passwort mit mindestens 12 Zeichen setzen. Die Einrichtung ist danach gesperrt. Passwort-Hash (PBKDF2-SHA256, 600.000 Iterationen, zufälliges Salt) und zufälliger Session-Schlüssel werden in SQLite im Volume gespeichert. Kein Standardpasswort und keine manuelle Secret-Konfiguration.
 4. Landingpage: `http://SERVER-IP:8085/`. Das bestehende Volume beim Update behalten; eine vorhandene Fahrzeugdatenbank wird erweitert, nicht ersetzt. Ältere externe Passwortvariablen werden in V2 nicht mehr verwendet; bei erstmaligem Update muss die Ersteinrichtung im geschützten Netz abgeschlossen werden.
+
+## Update V3 – Kartenrahmen und Animation
+
+V3 enthält die bisherige V2 inklusive Backend, die seitliche Coverflow-Animation (460 ms) und das visuelle Ausblenden der grauen Exportränder per CSS, auch in der Zoom-Ansicht. Bestehende Uploads bleiben unverändert. Die mitgelieferte Demo-Karte ist bereits randlos und wird nicht zusätzlich beschnitten. Die Schnittwerte (`--card-crop` am Ende von `static/site.css`) sind auf das bisherige Kartenformat abgestimmt; bei anderen Bildrändern ggf. anpassen. Bei aktivierter Systemeinstellung für reduzierte Bewegung wird ohne Animation gewechselt.
+
+Alle Dateien aus diesem Ordner in die Wurzel des bestehenden GitHub-Repositories übernehmen. Den vorhandenen Portainer-Stack aktualisieren und das Image aus dem neuen Stand neu bauen. Stackname, Volume `preisfeiertage_data` und vorhandene Environment Variables unverändert lassen. Vor dem Update optional im Backend ein Backup herunterladen. Kein Volume löschen. Anschließend die Website mit Strg+F5 neu laden.
 
 ## Onlinebetrieb
 
